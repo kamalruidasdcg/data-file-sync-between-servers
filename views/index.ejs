@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OBPS Server Sync Utility</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-slate-100 text-slate-800 min-h-screen p-6">
+    <div class="max-w-3xl mx-auto bg-white rounded-xl shadow-md p-6 space-y-6">
+        <div class="border-b pb-3 flex justify-between items-center">
+            <div>
+                <h1 class="text-xl font-bold text-slate-900">OBPS Server Sync Utility</h1>
+                <p class="text-xs text-slate-500">Local NIC ↔ LAN Bridge (Bound to 127.0.0.1)</p>
+            </div>
+            <span id="statusBadge"
+                class="px-3 py-1 text-xs font-semibold rounded-full bg-slate-200 text-slate-700">Idle</span>
+        </div>
+
+        <form id="syncForm" class="space-y-5">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1">Action</label>
+                    <select id="action" class="w-full border rounded-lg px-3 py-2 bg-white">
+                        <option value="download">Download (Pull from Server)</option>
+                        <option value="upload">Upload (Push to Server)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium mb-1">Target Server</label>
+                    <select id="server" class="w-full border rounded-lg px-3 py-2 bg-white">
+                        <option value="NIC">NIC Server</option>
+                        <option value="LAN">LAN Server</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium mb-1">Sync Date</label>
+                    <input type="date" id="date" value="<%= today %>" required
+                        class="w-full border rounded-lg px-3 py-2" />
+                </div>
+            </div>
+
+            <div id="sourceInfo" class="hidden text-sm bg-blue-50 text-blue-800 px-3 py-2 rounded-lg">
+                Uploading locally downloaded data from <strong id="sourceLabel">LAN</strong> → <strong
+                    id="targetLabel">NIC</strong>.
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border">
+                <div>
+                    <label class="block text-sm font-medium mb-1">SSH Username</label>
+                    <input type="text" id="username" required placeholder="e.g. grse or root"
+                        class="w-full border rounded-lg px-3 py-2 bg-white" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">SSH Password</label>
+                    <input type="password" id="password" required placeholder="Enter SSH password"
+                        class="w-full border rounded-lg px-3 py-2 bg-white" />
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium mb-2">Modules to Sync</label>
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                    <label class="flex items-center space-x-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
+                        <input type="checkbox" id="mod_zipdata" checked class="w-4 h-4 accent-blue-600" />
+                        <span class="text-sm">Zip Data (DB)</span>
+                    </label>
+                    <label class="flex items-center space-x-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
+                        <input type="checkbox" id="mod_general" checked class="w-4 h-4 accent-blue-600" />
+                        <span class="text-sm">General Uploads</span>
+                    </label>
+                    <label class="flex items-center space-x-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
+                        <input type="checkbox" id="mod_po" class="w-4 h-4 accent-blue-600" />
+                        <span class="text-sm">PO Files</span>
+                    </label>
+                    <label class="flex items-center space-x-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
+                        <input type="checkbox" id="mod_paymentadvice" class="w-4 h-4 accent-blue-600" />
+                        <span class="text-sm">Payment Advice</span>
+                    </label>
+                    <label class="flex items-center space-x-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
+                        <input type="checkbox" id="mod_icgrn" class="w-4 h-4 accent-blue-600" />
+                        <span class="text-sm">ICGRN Remarks</span>
+                    </label>
+                    <label class="flex items-center space-x-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
+                        <input type="checkbox" id="mod_compliance" class="w-4 h-4 accent-blue-600" />
+                        <span class="text-sm">Compliances</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="flex gap-3">
+                <button type="submit" id="runBtn"
+                    class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg transition">
+                    Start Sync
+                </button>
+                <button type="button" id="clearBtn"
+                    class="px-4 py-2.5 border rounded-lg hover:bg-slate-100 text-sm font-medium">
+                    Clear Logs
+                </button>
+            </div>
+        </form>
+
+        <!-- Transfer Progress Bar -->
+        <div id="progressContainer" class="hidden space-y-1.5 bg-slate-50 p-3 rounded-lg border">
+            <div class="flex justify-between text-xs font-medium text-slate-700">
+                <span id="progressLabel">Transferring...</span>
+                <span id="progressStats">0 MB / 0 MB (0%)</span>
+            </div>
+            <div class="w-full bg-slate-200 rounded-full h-3 overflow-hidden">
+                <div id="progressBar" class="bg-blue-600 h-3 rounded-full transition-all duration-150"
+                    style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- Live Terminal Output -->
+        <div>
+            <label class="block text-sm font-medium mb-1">Live Output</label>
+            <pre id="logBox"
+                class="bg-slate-900 text-green-400 text-xs p-4 rounded-lg h-72 overflow-y-auto whitespace-pre-wrap font-mono">Ready.</pre>
+        </div>
+    </div>
+
+    <script>
+        const actionEl = document.getElementById("action");
+        const serverEl = document.getElementById("server");
+        const dateEl = document.getElementById("date");
+        const userEl = document.getElementById("username");
+        const passEl = document.getElementById("password");
+        const sourceInfo = document.getElementById("sourceInfo");
+        const sourceLabel = document.getElementById("sourceLabel");
+        const targetLabel = document.getElementById("targetLabel");
+        const logBox = document.getElementById("logBox");
+        const runBtn = document.getElementById("runBtn");
+        const statusBadge = document.getElementById("statusBadge");
+
+        const progressContainer = document.getElementById("progressContainer");
+        const progressLabel = document.getElementById("progressLabel");
+        const progressStats = document.getElementById("progressStats");
+        const progressBar = document.getElementById("progressBar");
+
+        const applySmartDefaults = () => {
+            const action = actionEl.value;
+            const server = serverEl.value;
+            const opposite = server === "NIC" ? "LAN" : "NIC";
+
+            userEl.value = server === "NIC" ? "grse" : "root";
+
+            if (action === "upload") {
+                sourceInfo.classList.remove("hidden");
+                sourceLabel.textContent = opposite;
+                targetLabel.textContent = server;
+            } else {
+                sourceInfo.classList.add("hidden");
+            }
+
+            const isLanSource = (action === "download" && server === "LAN") || (action === "upload" && server === "NIC");
+            const isNicSource = (action === "download" && server === "NIC") || (action === "upload" && server === "LAN");
+
+            document.getElementById("mod_zipdata").checked = true;
+            document.getElementById("mod_general").checked = true;
+            document.getElementById("mod_po").checked = isLanSource;
+            document.getElementById("mod_paymentadvice").checked = isLanSource;
+            document.getElementById("mod_icgrn").checked = isLanSource;
+            document.getElementById("mod_compliance").checked = isNicSource;
+        };
+
+        actionEl.addEventListener("change", applySmartDefaults);
+        serverEl.addEventListener("change", applySmartDefaults);
+        applySmartDefaults();
+
+        document.getElementById("clearBtn").addEventListener("click", () => {
+            logBox.textContent = "";
+            progressContainer.classList.add("hidden");
+        });
+
+        document.getElementById("syncForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            runBtn.disabled = true;
+            runBtn.classList.add("opacity-50");
+            statusBadge.textContent = "Running...";
+            statusBadge.className = "px-3 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800";
+            logBox.textContent = "";
+            progressContainer.classList.add("hidden");
+            progressBar.style.width = "0%";
+
+            const server = serverEl.value;
+            const payload = {
+                action: actionEl.value,
+                server,
+                source: server === "NIC" ? "LAN" : "NIC",
+                date: dateEl.value,
+                username: userEl.value.trim(),
+                password: passEl.value,
+                modules: {
+                    zipdata: document.getElementById("mod_zipdata").checked,
+                    general: document.getElementById("mod_general").checked,
+                    po: document.getElementById("mod_po").checked,
+                    paymentadvice: document.getElementById("mod_paymentadvice").checked,
+                    icgrn: document.getElementById("mod_icgrn").checked,
+                    compliance: document.getElementById("mod_compliance").checked,
+                },
+            };
+
+            try {
+                const res = await fetch("/api/run-sync", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = "";
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split("\n");
+                    buffer = lines.pop(); // Keep incomplete line for next chunk
+
+                    for (const line of lines) {
+                        if (!line.trim()) continue;
+                        const event = JSON.parse(line);
+
+                        if (event.type === "log") {
+                            logBox.textContent += event.message + "\n";
+                            logBox.scrollTop = logBox.scrollHeight;
+                        } else if (event.type === "progress") {
+                            progressContainer.classList.remove("hidden");
+                            progressLabel.textContent = event.label;
+                            progressStats.textContent =
+                                `${event.transferredMB} MB / ${event.totalMB} MB (${event.percent}%) • ${event.speedMBps} MB/s • ETA: ${event.eta}`;
+                            progressBar.style.width = `${event.percent}%`;
+                        }
+                    }
+                }
+
+                statusBadge.textContent = "Done";
+                statusBadge.className = "px-3 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800";
+            } catch (err) {
+                logBox.textContent += `\n❌ Connection Error: ${err.message}\n`;
+                statusBadge.textContent = "Error";
+                statusBadge.className = "px-3 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800";
+            } finally {
+                runBtn.disabled = false;
+                runBtn.classList.remove("opacity-50");
+            }
+        });
+    </script>
+</body>
+
+</html>
