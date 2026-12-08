@@ -8,9 +8,15 @@ const ssh = new NodeSSH();
 // ==========================================
 // 1. COMMAND LINE ARGUMENT PARSING
 // ==========================================
-const getArg = (name) => {QQQQq");
-    process.exit(1);
-}
+const getArg = (name) => {
+    const arg = process.argv.find((a) => a.startsWith(`--${name}=`));
+    return arg ? arg.split("=")[1] : null;
+};
+const action = getArg("action"); // 'download' or 'upload'
+const serverName = getArg("server"); // 'NIC' or 'LAN'
+const targetDate = getArg("date"); // e.g., '20260311'
+const sourceFolder = getArg("source"); // Only needed for upload (where to read from)
+
 if (!serverName || !["NIC", "LAN"].includes(serverName.toUpperCase())) {
     console.error("❌ Error: --server must be 'NIC' or 'LAN'");
     console.log("FOR UPLOAD: node sync-runner.js --action=upload --source=LAN --server=NIC --date=20260312");
